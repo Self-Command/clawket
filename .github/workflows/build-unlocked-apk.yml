@@ -2,16 +2,22 @@ name: Build unlocked APK
 
 # Builds the Pro-removed Android APK on GitHub's runners and publishes it as a
 # release asset. Trigger it from the Actions tab or push to the `unlocked` branch.
+#
+# buildType: "release" (R8 on, upstream default) or "release-nominify" (R8 off).
+# A minified release signed with the debug keystore crashed at ReactInstance <clinit>
+# on device, so the default here is release-nominify.
 on:
   workflow_dispatch:
+    inputs:
+      buildType:
+        description: 'release-nominify | release'
+        required: false
+        default: 'release-nominify'
   push:
     branches:
       - unlocked
     paths:
       - '.github/workflows/build-unlocked-apk.yml'
-      - 'apps/mobile/**'
-      - 'package.json'
-      - 'package-lock.json'
 
 permissions:
   contents: write
@@ -20,9 +26,12 @@ concurrency:
   group: unlocked-apk-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  BUILD_TYPE: ${{ inputs.buildType || 'release-nominify' }}
+
 jobs:
   apk:
-    name: Android release APK (arm64)
+    name: Android ${{ inputs.buildType || 'release-nominify' }} APK (arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -46,6 +55,9 @@ jobs:
 
       - name: Install workspace dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Patch Android native dependency Gradle files
+        run: node apps/mobile/scripts/patch-android-native-deps.mjs
 
       - name: Public build configuration
         run: |
@@ -79,23 +91,27 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMANAGER" ] || SDKMANAGER="$(find "$ANDROID_HOME" -name sdkmanager -type f | head -n1)"
           NDK_VERSION="$(grep -oE 'ndkVersion[[:space:]]*=?[[:space:]]*"?[0-9]+\.[0-9]+\.[0-9]+' apps/mobile/android/build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-          echo "sdkmanager: $SDKMANAGER"
           echo "ndkVersion: ${NDK_VERSION:-unknown}"
           yes 2>/dev/null | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           yes 2>/dev/null | "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "cmake;3.22.1" >/dev/null 2>&1 || true
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" >/dev/null 2>&1 || true
           if [ -n "$NDK_VERSION" ] && [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
             yes 2>/dev/null | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null 2>&1 || true
           fi
-          echo "--- installed ---"
-          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" 2>/dev/null
           ls "$ANDROID_HOME/ndk" 2>/dev/null
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-      - name: Build release APK
+      - name: Apply build type
+        run: |
+          FILES="apps/mobile/android/app/build.gradle apps/mobile/android/gradle.properties"
+          grep -n "enableMinifyInReleaseBuilds" $FILES || true
+          if [ "$BUILD_TYPE" = "release-nominify" ]; then
+            sed -i -E 's/(def enableMinifyInReleaseBuilds =).*/\1 false/' apps/mobile/android/app/build.gradle
+            echo "android.enableMinifyInReleaseBuilds=false" >> apps/mobile/android/gradle.properties
+          fi
+          echo "--- after ---"
+          grep -n "enableMinifyInReleaseBuilds" $FILES || true
+
+      - name: Build APK
         working-directory: apps/mobile/android
         env:
           EXPO_PUBLIC_UNLOCK_PRO: '1'
@@ -117,31 +133,33 @@ jobs:
           APK="$(find "$OUT" -maxdepth 1 -name '*.apk' | head -n1)"
           test -n "$APK"
           mkdir -p dist
-          cp "$APK" "dist/clawket-unlocked-3.2.1-arm64.apk"
+          NAME="clawket-unlocked-3.2.1-${BUILD_TYPE}-arm64.apk"
+          cp "$APK" "dist/$NAME"
           ls -la dist
-          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          sha256sum dist/*.apk | tee "dist/SHA256SUMS.txt"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: clawket-unlocked-apk
+          name: clawket-unlocked-${{ env.BUILD_TYPE }}
           path: dist/
           retention-days: 30
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: unlocked-v3.2.1
-          name: Clawket Unlocked 3.2.1 (Pro removed)
+          tag_name: unlocked-v3.2.1-${{ env.BUILD_TYPE }}
+          name: Clawket Unlocked 3.2.1 (${{ env.BUILD_TYPE }})
           body: |
-            Android release APK built from this fork with the Pro entitlement gate removed.
+            Android APK built from this fork with the Pro entitlement gate removed.
 
             - Application ID `com.p697.clawket.unlocked` — installs beside the store app.
             - Unlimited connections and agents, every Pro feature unlocked, no paywall.
-            - No RevenueCat, no PostHog, no billing calls. Signed with the debug keystore
-              (Android will warn about an unknown developer; that is expected).
+            - No RevenueCat, no PostHog, no billing calls.
+            - Debug-keystore signed (Android warns about an unknown developer; expected).
             - ABI: arm64-v8a. `SHA256SUMS.txt` carries the checksum.
+            - Build type `${{ env.BUILD_TYPE }}`.
           files: |
-            dist/clawket-unlocked-3.2.1-arm64.apk
+            dist/*.apk
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
