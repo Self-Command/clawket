@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Clawket",
+    "name": "Clawket Unlocked",
     "slug": "clawket",
     "version": "3.2.1",
     "orientation": "portrait",
@@ -67,7 +67,7 @@
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.p697.clawket",
+      "package": "com.p697.clawket.unlocked",
       "intentFilters": [
         {
           "action": "VIEW",

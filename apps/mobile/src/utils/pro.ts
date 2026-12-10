@@ -1,6 +1,13 @@
 import type { AgentDescriptor, ConnectionDescriptor } from '@clawket/agent-protocol';
 
-import { publicRevenueCatConfig, resolvePublicRevenueCatConfig } from '../config/public';
+/**
+ * LOCAL BUILD PATCH: the Pro entitlement gate is removed for this build.
+ *
+ * Upstream this module answers "may this feature be used?" from a RevenueCat
+ * entitlement snapshot. In this build every gate answers yes, unconditionally,
+ * so no connection count, agent count, or feature check can reach the paywall.
+ * Types and exports are kept identical to upstream so nothing else has to change.
+ */
 
 export type ProFeature =
   | 'gatewayConnections'
@@ -43,23 +50,24 @@ export type Entitlement = Readonly<{
   freeConnectionId: string | null;
 }>;
 
-export const FREE_CONNECTION_LIMIT = 1;
-export const FREE_CONNECTION_SWITCH_INTERVAL_MS = 24 * 60 * 60 * 1_000;
-export const FIRST_3_0_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1_000;
+/** Kept for import compatibility; no longer limits anything in this build. */
+export const FREE_CONNECTION_LIMIT = Number.POSITIVE_INFINITY;
+export const FREE_CONNECTION_SWITCH_INTERVAL_MS = 0;
+export const FIRST_3_0_GRACE_PERIOD_MS = 0;
 export const DEFAULT_FREE_AGENT_ID = 'main';
 export const SETTINGS_MEMBERSHIP_PREVIEW_FEATURE: ProFeature = 'settingsMembershipPreview';
 
-const STATIC_UNLOCK_PRO = process.env.EXPO_PUBLIC_UNLOCK_PRO;
-
+/**
+ * Upstream: true when RevenueCat is unconfigured (community builds) or EXPO_PUBLIC_UNLOCK_PRO is set.
+ * This build: always true. Every connection and Agent is available without a purchase.
+ */
 export function resolveProAccessEnabled(
-  envValue: string | undefined | null = STATIC_UNLOCK_PRO,
+  envValue?: string | undefined | null,
   env?: NodeJS.ProcessEnv,
 ): boolean {
-  const revenueCatEnabled = env ? resolvePublicRevenueCatConfig(env).enabled : publicRevenueCatConfig.enabled;
-  if (!revenueCatEnabled) return true;
-  if (!envValue) return false;
-  const normalized = envValue.trim().toLowerCase();
-  return normalized === '1' || normalized === 'true' || normalized === 'yes';
+  void envValue;
+  void env;
+  return true;
 }
 
 export function normalizeProFeature(feature: ProFeature): CanonicalProFeature {
@@ -69,8 +77,10 @@ export function normalizeProFeature(feature: ProFeature): CanonicalProFeature {
   return feature;
 }
 
+/** Always false: there is no grace period to count down because nothing is gated. */
 export function isGraceActive(entitlement: Entitlement): boolean {
-  return entitlement.graceUntil !== null && entitlement.now < entitlement.graceUntil;
+  void entitlement;
+  return false;
 }
 
 function legacyEntitlement(isPro: boolean): Entitlement {
@@ -82,23 +92,27 @@ function legacyEntitlement(isPro: boolean): Entitlement {
   };
 }
 
+/** Unlimited connections: no free-tier ceiling. */
 export function canAddGatewayConnection(
   connectionCount: number,
   entitlement: Entitlement | boolean,
 ): boolean {
-  const resolved = typeof entitlement === 'boolean' ? legacyEntitlement(entitlement) : entitlement;
-  return resolved.isPro || connectionCount < FREE_CONNECTION_LIMIT;
+  void connectionCount;
+  void entitlement;
+  return true;
 }
 
+/** Every configured connection is usable at once. */
 export function canUseConnection(
   connection: Pick<ConnectionDescriptor, 'id'>,
   entitlement: Entitlement,
 ): boolean {
-  if (entitlement.isPro) return true;
-  if (connection.id === entitlement.freeConnectionId) return true;
-  return isGraceActive(entitlement);
+  void connection;
+  void entitlement;
+  return true;
 }
 
+/** Every Agent on every connection is usable at once. */
 export function canUseAgent(
   agent: Pick<AgentDescriptor, 'agentId' | 'isMain'>,
   connection: Pick<ConnectionDescriptor, 'id'>,
@@ -111,20 +125,19 @@ export function canUseAgent(
   connectionOrIsPro: Pick<ConnectionDescriptor, 'id'> | boolean,
   entitlement?: Entitlement,
 ): boolean {
-  if (typeof agentOrId === 'string') {
-    return connectionOrIsPro === true || agentOrId.trim() === DEFAULT_FREE_AGENT_ID;
-  }
-  if (typeof connectionOrIsPro === 'boolean' || !entitlement) return false;
-  if (!canUseConnection(connectionOrIsPro, entitlement)) return false;
-  if (entitlement.isPro || agentOrId.isMain) return true;
-  return isGraceActive(entitlement);
+  void agentOrId;
+  void connectionOrIsPro;
+  void entitlement;
+  return true;
 }
 
+/** Agent creation is not paywalled in this build. */
 export function canCreateAgent(entitlement: Pick<Entitlement, 'isPro'>): boolean {
-  return entitlement.isPro;
+  void entitlement;
+  return true;
 }
 
-/** @deprecated Agent creation is Pro-only; use canCreateAgent. */
+/** @deprecated Agent creation is Pro-only upstream; use canCreateAgent. */
 export function canAddAgent(
   _agentCount: number,
   entitlement: Pick<Entitlement, 'isPro'> | boolean,

@@ -494,30 +494,21 @@ export function ProPaywallProvider({ children }: { children: React.ReactNode }):
     setPaywallPhase(paywallPackages.length > 0 ? 'ready' : 'loading');
   }, [clearFeedback, paywallPackages.length]);
 
-  const hasProAccess = useCallback((now: number): boolean => (
-    !simulateFreeAccount
-    && (debugOverrideEnabled || isProSubscriptionSnapshotActiveAt(snapshot, now))
-  ), [debugOverrideEnabled, simulateFreeAccount, snapshot]);
-
-  const showPaywall = useCallback((feature: ProFeature, entry: PaywallEntry = 'feature'): boolean => {
-    if (
-      proAccessOverride
-      || (feature !== 'settingsMembershipPreview' && hasProAccess(Date.now()))
-      || activePaywallOperationRef.current
-      || paywallModeRef.current !== null
-    ) {
-      return false;
-    }
-    operationIdRef.current += 1;
-    clearFeedback();
-    setPreviewOnly(false);
-    setBlockedFeature(feature);
-    setPaywallEntry(entry);
-    paywallModeRef.current = 'purchase';
-    setPaywallMode('purchase');
-    setPaywallPhase(paywallPackages.length > 0 ? 'ready' : 'loading');
+  // LOCAL BUILD PATCH: Pro is unconditionally on. No entitlement snapshot, store product or
+  // simulated-free switch can revoke access, so every subscribe gate answers true.
+  const hasProAccess = useCallback((now: number): boolean => {
+    void now;
+    void snapshot;
     return true;
-  }, [clearFeedback, hasProAccess, paywallPackages.length, proAccessOverride]);
+  }, [snapshot]);
+
+  // LOCAL BUILD PATCH: the paywall never opens because nothing is gated.
+  const showPaywall = useCallback((feature: ProFeature, entry: PaywallEntry = 'feature'): boolean => {
+    void feature;
+    void entry;
+    void hasProAccess;
+    return false;
+  }, [hasProAccess]);
 
   const requirePro = useCallback((feature: ProFeature) => {
     if (hasProAccess(Date.now())) return true;
