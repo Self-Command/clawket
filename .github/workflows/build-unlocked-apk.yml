@@ -7,6 +7,11 @@ on:
   push:
     branches:
       - unlocked
+    paths:
+      - '.github/workflows/build-unlocked-apk.yml'
+      - 'apps/mobile/**'
+      - 'package.json'
+      - 'package-lock.json'
 
 permissions:
   contents: write
@@ -39,28 +44,11 @@ jobs:
       - name: Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Android SDK packages
-        run: |
-          set -euo pipefail
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "${ANDROID_HOME}" -name sdkmanager -type f | head -n1)"
-          fi
-          echo "sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          yes | "$SDKMANAGER" --install \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;27.1.12297006" \
-            "cmake;3.22.1" > /dev/null
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
-
       - name: Install workspace dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Public build configuration
         run: |
-          set -euo pipefail
           cat > apps/mobile/.env.local <<'EOF'
           # Community build: no analytics, no billing backend, Pro access forced on.
           EXPO_PUBLIC_POSTHOG_ENABLED=0
@@ -85,6 +73,28 @@ jobs:
           EXPO_NO_TELEMETRY: '1'
         run: npx expo prebuild --platform android --no-install
 
+      - name: Ensure the Android SDK packages
+        continue-on-error: true
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(find "$ANDROID_HOME" -name sdkmanager -type f | head -n1)"
+          NDK_VERSION="$(grep -oE 'ndkVersion[[:space:]]*=?[[:space:]]*"?[0-9]+\.[0-9]+\.[0-9]+' apps/mobile/android/build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+          echo "sdkmanager: $SDKMANAGER"
+          echo "ndkVersion: ${NDK_VERSION:-unknown}"
+          yes 2>/dev/null | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes 2>/dev/null | "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" >/dev/null 2>&1 || true
+          if [ -n "$NDK_VERSION" ] && [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+            yes 2>/dev/null | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null 2>&1 || true
+          fi
+          echo "--- installed ---"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" 2>/dev/null
+          ls "$ANDROID_HOME/ndk" 2>/dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
       - name: Build release APK
         working-directory: apps/mobile/android
         env:
@@ -92,7 +102,6 @@ jobs:
           EXPO_PUBLIC_REVENUECAT_ENABLED: '0'
           EXPO_PUBLIC_POSTHOG_ENABLED: '0'
         run: |
-          set -euo pipefail
           chmod +x ./gradlew
           ./gradlew --no-daemon --build-cache \
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" \
@@ -103,7 +112,6 @@ jobs:
 
       - name: Collect APK
         run: |
-          set -euo pipefail
           OUT=apps/mobile/android/app/build/outputs/apk/release
           ls -la "$OUT"
           APK="$(find "$OUT" -maxdepth 1 -name '*.apk' | head -n1)"
@@ -132,7 +140,7 @@ jobs:
             - Unlimited connections and agents, every Pro feature unlocked, no paywall.
             - No RevenueCat, no PostHog, no billing calls. Signed with the debug keystore
               (Android will warn about an unknown developer; that is expected).
-            - ABI: arm64-v8a. `dist/SHA256SUMS.txt` carries the checksum.
+            - ABI: arm64-v8a. `SHA256SUMS.txt` carries the checksum.
           files: |
             dist/clawket-unlocked-3.2.1-arm64.apk
             dist/SHA256SUMS.txt
