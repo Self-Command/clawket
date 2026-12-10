@@ -106,7 +106,9 @@ jobs:
           grep -n "enableMinifyInReleaseBuilds" $FILES || true
           if [ "$BUILD_TYPE" = "release-nominify" ]; then
             sed -i -E 's/(def enableMinifyInReleaseBuilds =).*/\1 false/' apps/mobile/android/app/build.gradle
-            echo "android.enableMinifyInReleaseBuilds=false" >> apps/mobile/android/gradle.properties
+            sed -i -E 's/^android\.enableMinifyInReleaseBuilds=.*/android.enableMinifyInReleaseBuilds=false/' apps/mobile/android/gradle.properties
+            grep -q '^android\.enableMinifyInReleaseBuilds=' apps/mobile/android/gradle.properties \
+              || printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> apps/mobile/android/gradle.properties
           fi
           echo "--- after ---"
           grep -n "enableMinifyInReleaseBuilds" $FILES || true
@@ -153,7 +155,7 @@ jobs:
           body: |
             Android APK built from this fork with the Pro entitlement gate removed.
 
-            - Application ID `com.p697.clawket.unlocked` â€” installs beside the store app.
+            - Application ID `com.p697.clawket.unlocked` â€?installs beside the store app.
             - Unlimited connections and agents, every Pro feature unlocked, no paywall.
             - No RevenueCat, no PostHog, no billing calls.
             - Debug-keystore signed (Android warns about an unknown developer; expected).
